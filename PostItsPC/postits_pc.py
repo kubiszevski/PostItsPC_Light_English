@@ -676,6 +676,8 @@ class StickyNoteWindow:
 
         self.editor = tk.Text(
             self.window,
+            width=1,
+            height=1,
             wrap="word",
             undo=True,
             relief="flat",
@@ -816,7 +818,7 @@ class StickyNoteWindow:
     def _update_stats(self) -> None:
         content = self.editor.get("1.0", "end-1c")
         self.stats_var.set(
-            f"Chars: {len(content)}  |  Lines: {content.count(chr(10)) + 1}  |  Visible: {self._format_duration()}"
+            f"{len(content)}  |  {content.count(chr(10)) + 1}  |  {self._format_duration()}"
         )
 
     def _format_duration(self) -> str:
