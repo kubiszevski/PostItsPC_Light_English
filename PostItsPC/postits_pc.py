@@ -10,7 +10,7 @@ from collections import deque
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 from typing import Callable, Optional
 from uuid import uuid4
 
@@ -30,6 +30,7 @@ APP_DIR = Path(os.getenv("APPDATA", str(Path.home()))) / "PostItsPC"
 DATA_FILE = APP_DIR / "postits.json"
 HISTORY_DIR = APP_DIR / "history"
 BACKUP_DIR = APP_DIR / "backups"
+COLORS_FILE = APP_DIR / "colors.json"
 
 COLORS = {
     "Yellow": {"body": "#FFF59D", "bar": "#F9E66D", "text": "#2C2C2C"},
@@ -39,6 +40,37 @@ COLORS = {
     "Orange": {"body": "#FFD4A8", "bar": "#F7B875", "text": "#4A2B0F"},
     "Purple": {"body": "#E4D3FF", "bar": "#CBB0F5", "text": "#34214F"},
 }
+
+
+def load_custom_colors() -> None:
+    """Load user-created color tags while keeping the built-in palette intact."""
+    if not COLORS_FILE.exists():
+        return
+    try:
+        payload = json.loads(COLORS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            return
+        for name, palette in payload.items():
+            if isinstance(name, str) and isinstance(palette, dict) and {
+                "body", "bar", "text"
+            }.issubset(palette):
+                COLORS[name] = {
+                    "body": str(palette["body"]),
+                    "bar": str(palette["bar"]),
+                    "text": str(palette["text"]),
+                }
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        pass
+
+
+def save_custom_colors() -> None:
+    built_in = {"Yellow", "Blue", "Green", "Pink", "Orange", "Purple"}
+    custom = {name: palette for name, palette in COLORS.items() if name not in built_in}
+    try:
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        COLORS_FILE.write_text(json.dumps(custom, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
 
 # Hashes preserve compatibility with earlier localized data without exposing
 # localized labels in the current code or interface.
@@ -64,6 +96,13 @@ def program_dir() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
+
+
+def icon_path() -> Optional[Path]:
+    candidates = [program_dir() / "postits.ico"]
+    if getattr(sys, "_MEIPASS", None):
+        candidates.append(Path(sys._MEIPASS) / "postits.ico")
+    return next((candidate for candidate in candidates if candidate.exists()), None)
 
 
 def open_folder(path: Path) -> None:
@@ -561,6 +600,11 @@ class StickyNoteWindow:
         self.note = note
         self.window = tk.Toplevel(app.root)
         self.window.overrideredirect(True)
+        if (app_icon := icon_path()):
+            try:
+                self.window.iconbitmap(str(app_icon))
+            except tk.TclError:
+                pass
         self.window.geometry(note.geometry)
         self.window.minsize(220, 150)
         self.window.attributes("-topmost", bool(note.pinned))
@@ -568,6 +612,7 @@ class StickyNoteWindow:
 
         self.title_var = tk.StringVar(value=note.title)
         self.status_var = tk.StringVar(value="")
+        self.stats_var = tk.StringVar(value="")
         self._edit_job: Optional[str] = None
         self._geometry_job: Optional[str] = None
         self._drag_offset_x = 0
@@ -578,6 +623,7 @@ class StickyNoteWindow:
         self.apply_color(note.color)
         self.editor.insert("1.0", note.content)
         self.editor.edit_modified(False)
+        self._update_stats()
 
         self.window.bind("<Configure>", self._on_configure)
         self.window.bind("<Control-s>", lambda _event: self.save_now())
@@ -631,7 +677,7 @@ class StickyNoteWindow:
         self.editor.pack(fill="both", expand=True)
         self.editor.bind("<<Modified>>", self._on_editor_modified)
 
-        self.footer = tk.Frame(self.window, height=17, bd=0, highlightthickness=0)
+        self.footer = tk.Frame(self.window, height=20, bd=0, highlightthickness=0)
         self.footer.pack(fill="x")
         self.footer.pack_propagate(False)
         self.status_label = tk.Label(
@@ -641,6 +687,13 @@ class StickyNoteWindow:
             font=("Segoe UI", 7),
         )
         self.status_label.pack(side="left", padx=6)
+        self.stats_label = tk.Label(
+            self.footer,
+            textvariable=self.stats_var,
+            anchor="e",
+            font=("Segoe UI", 7),
+        )
+        self.stats_label.pack(side="right", padx=6)
 
         self.resize_grip = tk.Canvas(
             self.window,
@@ -746,7 +799,12 @@ class StickyNoteWindow:
     def _on_editor_modified(self, _event: tk.Event) -> None:
         if self.editor.edit_modified():
             self.editor.edit_modified(False)
+            self._update_stats()
             self._schedule_edit_save()
+
+    def _update_stats(self) -> None:
+        content = self.editor.get("1.0", "end-1c")
+        self.stats_var.set(f"{len(content)} characters  •  {content.count(chr(10)) + 1} lines")
 
     def _delete_previous_word(self, event: tk.Event) -> str:
         widget = event.widget
@@ -823,6 +881,7 @@ class StickyNoteWindow:
             bg=palette["body"], fg=palette["text"], insertbackground=palette["text"]
         )
         self.status_label.configure(bg=palette["bar"], fg=palette["text"])
+        self.stats_label.configure(bg=palette["bar"], fg=palette["text"])
         for button in (
             self.drag_button,
             self.color_button,
@@ -901,8 +960,14 @@ class StickyNotesApp:
     STORE_SAVE_DELAY_MS = 300
 
     def __init__(self) -> None:
+        load_custom_colors()
         self.root = tk.Tk()
         self.root.title(APP_NAME)
+        if (app_icon := icon_path()):
+            try:
+                self.root.iconbitmap(str(app_icon))
+            except tk.TclError:
+                pass
         self.root.geometry("410x250")
         self.root.minsize(360, 190)
         self.root.configure(bg=WINDOW_BG)
@@ -918,7 +983,9 @@ class StickyNotesApp:
         self._history_windows: list[HistoryWindow] = []
 
         self.search_var = tk.StringVar()
+        self.sort_var = tk.StringVar(value="Recent")
         self.search_var.trace_add("write", lambda *_args: self.refresh_list())
+        self.sort_var.trace_add("write", lambda *_args: self.refresh_list())
 
         self._configure_style()
         self._build_manager_ui()
@@ -1013,6 +1080,31 @@ class StickyNotesApp:
         )
         ToolTip(program_button, "Open the folder with the program files")
         program_button.pack(side="left", padx=(0, 6))
+
+        sort_button = tk.Menubutton(
+            toolbar,
+            text="Sort",
+            bg=ROW_BG,
+            fg=TEXT,
+            activebackground=ACCENT,
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            cursor="hand2",
+            font=("Segoe UI", 8),
+            padx=6,
+            pady=1,
+        )
+        sort_menu = tk.Menu(sort_button, tearoff=False)
+        for option in ("Recent", "Color", "Title"):
+            sort_menu.add_radiobutton(
+                label=option,
+                variable=self.sort_var,
+                value=option,
+            )
+        sort_button.configure(menu=sort_menu)
+        ToolTip(sort_button, "Order notes")
+        sort_button.pack(side="left", padx=(0, 4))
 
         search_box = tk.Frame(toolbar, bg=ROW_BG, highlightbackground=BORDER, highlightthickness=1)
         search_box.pack(side="left", fill="both", expand=True)
@@ -1224,7 +1316,12 @@ class StickyNotesApp:
     def _filtered_ids(self) -> list[str]:
         query = self.search_var.get().strip().casefold()
         notes = list(self.notes.values())
-        notes.sort(key=lambda note: note.updated_at or "", reverse=True)
+        if self.sort_var.get() == "Color":
+            notes.sort(key=lambda note: (note.color.casefold(), note.title.casefold()))
+        elif self.sort_var.get() == "Title":
+            notes.sort(key=lambda note: note.title.casefold())
+        else:
+            notes.sort(key=lambda note: note.updated_at or "", reverse=True)
         notes.sort(key=lambda note: note.pinned, reverse=True)
         notes.sort(key=lambda note: note.visible, reverse=True)
         if not query:
@@ -1296,6 +1393,26 @@ class StickyNotesApp:
         if window:
             window.change_color(color_name)
 
+    def add_color(self) -> None:
+        name = simpledialog.askstring("New color", "Tag name:", parent=self.root)
+        if not name:
+            return
+        name = name.strip()
+        if not name or name in COLORS:
+            messagebox.showwarning("New color", "That tag already exists or is empty.", parent=self.root)
+            return
+        chosen = colorchooser.askcolor(title="Choose tag color", parent=self.root)[1]
+        if not chosen:
+            return
+        # A light body and a darker bar keep custom tags readable in the note.
+        red, green, blue = tuple(int(chosen[i : i + 2], 16) for i in (1, 3, 5))
+        body = "#%02X%02X%02X" % (min(255, red + (255 - red) * 3 // 5), min(255, green + (255 - green) * 3 // 5), min(255, blue + (255 - blue) * 3 // 5))
+        luminance = (red * 299 + green * 587 + blue * 114) / 1000
+        text = "#202020" if luminance > 150 else "#FFFFFF"
+        COLORS[name] = {"body": body, "bar": chosen.upper(), "text": text}
+        save_custom_colors()
+        self.refresh_list()
+
     def show_color_menu(self, note_id: str, x: int, y: int) -> None:
         menu = tk.Menu(self.root, tearoff=False)
         for color_name in COLORS:
@@ -1303,6 +1420,8 @@ class StickyNotesApp:
                 label=color_name,
                 command=lambda selected=color_name: self.change_color(note_id, selected),
             )
+        menu.add_separator()
+        menu.add_command(label="Add new color...", command=self.add_color)
         try:
             menu.tk_popup(x, y)
         finally:
@@ -1335,6 +1454,8 @@ class StickyNotesApp:
                 label=color_name,
                 command=lambda selected=color_name: self.change_color(note_id, selected),
             )
+        color_menu.add_separator()
+        color_menu.add_command(label="Add new color...", command=self.add_color)
         menu.add_cascade(label="Change color", menu=color_menu)
         menu.add_command(label="View history", command=lambda: self.open_history(note_id))
         try:

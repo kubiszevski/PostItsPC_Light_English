@@ -1,0 +1,25 @@
+# Python and local build output
+__pycache__/
+*.py[cod]
+build/
+dist/
+.venv/
+venv/
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# Runtime data (the app stores these under %APPDATA%\PostItsPC)
+postits.json
+colors.json
+history/
+backups/
+*_damaged_*.json
+
+# Local editor/OS files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

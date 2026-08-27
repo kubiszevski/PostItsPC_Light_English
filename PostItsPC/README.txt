@@ -3,7 +3,9 @@ STICKY NOTES PC
 
 Open the app
 ------------
-Double-click open_postits.bat.
+Double-click PostIts.exe. The executable is standalone and uses the included
+application icon in the taskbar. open_postits.bat remains available as a
+Python fallback.
 You can create your own desktop shortcut to that BAT file.
 
 Main window
@@ -15,6 +17,7 @@ The top buttons contain icons only:
 - Crossed eye: close all notes
 - Download tray: save a JSON backup
 - Magnifying glass: search
+- Sort: order notes by recent activity, color tag, or title
 
 Notes that are currently open appear first in the list.
 A small colored dot shows each note's color.
@@ -29,6 +32,11 @@ Sticky-note controls
 - Trash can: permanently delete
 - X: close without deleting
 - Bottom-right grip: resize
+
+The footer of every note shows the live character count (including spaces)
+and line count. Use the colored circle or the right-click menu to choose a
+tag. "Add new color..." creates a custom color tag that is saved for future
+sessions.
 
 Right-click menu
 ----------------
@@ -49,6 +57,9 @@ History is loaded only when you request it.
 
 Current notes:
     %APPDATA%\PostItsPC\postits.json
+
+Custom color tags:
+    %APPDATA%\PostItsPC\colors.json
 
 Per-note history:
     %APPDATA%\PostItsPC\history\<note-id>.jsonl

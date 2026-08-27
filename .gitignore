@@ -1,0 +1,24 @@
+# Local/runtime files
+PostItsPC/build/
+PostItsPC/dist/
+PostItsPC/__pycache__/
+PostItsPC/*.py[cod]
+PostItsPC/.env
+PostItsPC/.env.*
+!PostItsPC/.env.example
+PostItsPC/postits.json
+PostItsPC/colors.json
+PostItsPC/history/
+PostItsPC/backups/
+PostItsPC/*_damaged_*.json
+
+# Conversation exports and local archives are not source code and may contain
+# private paths or user-provided content.
+*_conversation_context_*.md
+*.zip
+
+# OS/editor files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
