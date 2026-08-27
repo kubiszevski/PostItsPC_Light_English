@@ -1,10 +1,10 @@
-STICKY NOTES PC
+HAFTNOTIZ
 ===============
 
 Open the app
 ------------
-Double-click PostIts.exe. The executable is standalone and uses the included
-application icon in the taskbar. open_postits.bat remains available as a
+Double-click Haftnotiz.exe. The executable is standalone and uses the included
+application icon in the taskbar. open_haftnotiz.bat remains available as a
 Python fallback.
 You can create your own desktop shortcut to that BAT file.
 

@@ -14,7 +14,7 @@ from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 from typing import Callable, Optional
 from uuid import uuid4
 
-APP_NAME = "Sticky Notes PC"
+APP_NAME = "Haftnotiz"
 ACCENT = "#D25C20"
 ACCENT_HOVER = "#E36A2C"
 WINDOW_BG = "#141414"
