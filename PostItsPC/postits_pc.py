@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import time
 import tkinter as tk
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -125,6 +126,7 @@ class NoteData:
     geometry: str = "300x220+120+120"
     pinned: bool = True
     visible: bool = True
+    visible_seconds: int = 0
     created_at: str = ""
     updated_at: str = ""
 
@@ -133,6 +135,10 @@ class NoteData:
         allowed = set(cls.__dataclass_fields__)
         values = {key: value for key, value in raw.items() if key in allowed}
         note = cls(**values)
+        try:
+            note.visible_seconds = max(0, int(note.visible_seconds))
+        except (TypeError, ValueError):
+            note.visible_seconds = 0
         color_hash = hashlib.sha1(str(note.color).casefold().encode("utf-8")).hexdigest()
         note.color = LEGACY_COLOR_HASHES.get(color_hash, note.color)
         if note.color not in COLORS:
@@ -205,6 +211,7 @@ class NoteStore:
             "geometry": note.geometry,
             "pinned": note.pinned,
             "visible": note.visible,
+            "visible_seconds": note.visible_seconds,
             "created_at": note.created_at,
             "updated_at": note.updated_at,
         }
@@ -615,6 +622,8 @@ class StickyNoteWindow:
         self.stats_var = tk.StringVar(value="")
         self._edit_job: Optional[str] = None
         self._geometry_job: Optional[str] = None
+        self._timer_job: Optional[str] = None
+        self._visible_started_at: Optional[float] = time.monotonic() if note.visible else None
         self._drag_offset_x = 0
         self._drag_offset_y = 0
         self._resizing = False
@@ -634,6 +643,8 @@ class StickyNoteWindow:
 
         if not note.visible:
             self.window.withdraw()
+        else:
+            self._schedule_timer()
 
     def _build_ui(self) -> None:
         self.top_bar = tk.Frame(self.window, height=30, bd=0, highlightthickness=0)
@@ -686,14 +697,14 @@ class StickyNoteWindow:
             anchor="w",
             font=("Segoe UI", 7),
         )
-        self.status_label.pack(side="left", padx=6)
+        self.status_label.pack(side="right", padx=6)
         self.stats_label = tk.Label(
             self.footer,
             textvariable=self.stats_var,
             anchor="e",
             font=("Segoe UI", 7),
         )
-        self.stats_label.pack(side="right", padx=6)
+        self.stats_label.pack(side="left", padx=6)
 
         self.resize_grip = tk.Canvas(
             self.window,
@@ -804,7 +815,34 @@ class StickyNoteWindow:
 
     def _update_stats(self) -> None:
         content = self.editor.get("1.0", "end-1c")
-        self.stats_var.set(f"{len(content)} characters  •  {content.count(chr(10)) + 1} lines")
+        self.stats_var.set(
+            f"Chars: {len(content)}  |  Lines: {content.count(chr(10)) + 1}  |  Visible: {self._format_duration()}"
+        )
+
+    def _format_duration(self) -> str:
+        elapsed = self.note.visible_seconds
+        if self._visible_started_at is not None:
+            elapsed += max(0, int(time.monotonic() - self._visible_started_at))
+        hours, remainder = divmod(elapsed, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+    def _schedule_timer(self) -> None:
+        if self._timer_job:
+            return
+        self._timer_job = self.window.after(1000, self._update_timer)
+
+    def _update_timer(self) -> None:
+        self._timer_job = None
+        if self._visible_started_at is not None:
+            self._update_stats()
+            self._schedule_timer()
+
+    def _accumulate_visible_time(self) -> None:
+        if self._visible_started_at is None:
+            return
+        self.note.visible_seconds += max(0, int(time.monotonic() - self._visible_started_at))
+        self._visible_started_at = time.monotonic()
 
     def _delete_previous_word(self, event: tk.Event) -> str:
         widget = event.widget
@@ -920,12 +958,15 @@ class StickyNoteWindow:
         self._sync_editor_state()
         if not self.note.visible:
             self.note.visible = True
+            self._visible_started_at = time.monotonic()
             self.note.updated_at = now_iso()
             self.app.commit_note(self.note, "opened", refresh_list=refresh_list)
         self.note.geometry = self.window.geometry()
         self.window.deiconify()
         self.window.lift()
         self.window.attributes("-topmost", bool(self.note.pinned))
+        self._update_stats()
+        self._schedule_timer()
         self.editor.focus_set()
 
     def close(self, refresh_list: bool = True) -> None:
@@ -933,9 +974,17 @@ class StickyNoteWindow:
         if self.window.state() == "normal":
             self.note.geometry = self.window.geometry()
         if self.note.visible:
+            self._accumulate_visible_time()
             self.note.visible = False
             self.note.updated_at = now_iso()
             self.app.commit_note(self.note, "closed", refresh_list=refresh_list)
+        if self._timer_job:
+            try:
+                self.window.after_cancel(self._timer_job)
+            except tk.TclError:
+                pass
+            self._timer_job = None
+        self._update_stats()
         self.window.withdraw()
 
     def request_delete(self) -> None:
@@ -947,7 +996,7 @@ class StickyNoteWindow:
         return "break"
 
     def destroy(self) -> None:
-        for job in (self._edit_job, self._geometry_job):
+        for job in (self._edit_job, self._geometry_job, self._timer_job):
             if job:
                 try:
                     self.window.after_cancel(job)
@@ -1534,6 +1583,7 @@ class StickyNotesApp:
         for window in list(self.windows.values()):
             try:
                 title_changed, content_changed = window._sync_editor_state()
+                window._accumulate_visible_time()
                 if window.window.state() == "normal":
                     window.note.geometry = window.window.geometry()
                 if title_changed or content_changed:

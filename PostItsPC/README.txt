@@ -34,9 +34,10 @@ Sticky-note controls
 - Bottom-right grip: resize
 
 The footer of every note shows the live character count (including spaces)
-and line count. Use the colored circle or the right-click menu to choose a
-tag. "Add new color..." creates a custom color tag that is saved for future
-sessions.
+and line count, plus the accumulated time that the note has been visible.
+The thin footer is always shown, including on small notes. Use the colored
+circle or the right-click menu to choose a tag. "Add new color..." creates a
+custom color tag that is saved for future sessions.
 
 Right-click menu
 ----------------
